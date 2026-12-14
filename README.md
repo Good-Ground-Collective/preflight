@@ -197,16 +197,17 @@ const userSchema = z.object({}); // ✓ — allowlisted suffix
 /* Phase 2: wire the adapters */  // ✗
 ```
 
-Two additive options teach it your team's vocabulary — the built-in patterns always stay active:
+Three additive options teach it your team's vocabulary — the built-in patterns always stay active:
 
 ```js
 'preflight/no-planning-identifiers': ['error', {
   prefixes: ['ACME', 'GH'],   // sugar → catches ACME-42, GH-7
   patterns: ['sprint \\d+'],  // full regex escape hatch
+  allow: ['CVE-\\d+'],        // exempt terms (regex source)
 }],
 ```
 
-`prefixes` compiles each entry to `\b<prefix>-\d+\b` with the prefix matched literally. The default `[A-Z]{3,}-\d\d` already catches most uppercase ticket IDs, so `prefixes` is for the shapes it misses — short (`GH-7`, `T-3`) and non-uppercase (`gh-7`) ones.
+`prefixes` compiles each entry to `\b<prefix>-\d+\b` with the prefix matched literally. `allow` adds to a built-in allowlist of standards such as `UTF-16`, `ISO-8601` and `RFC-3339`, which are not flagged. The default `\b[A-Z]{3,}-\d{2,}` already catches most uppercase ticket IDs, so `prefixes` is for the shapes it misses — short (`GH-7`, `T-3`) and non-uppercase (`gh-7`) ones.
 
 [Full docs →](./docs/rules/no-planning-identifiers.md)
 

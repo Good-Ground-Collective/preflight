@@ -11,14 +11,33 @@ const defaultPatterns = [
   'Phase \\d',
   'D-\\d\\d',
   'T-\\d-\\d\\d',
-  '[A-Z]{3,}-\\d\\d',
+  '\\b[A-Z]{3,}-\\d{2,}',
   'PLAN\\.md',
   'CONTEXT\\.md',
   // eslint-disable-next-line preflight/no-planning-identifiers -- the pattern list must spell out the phrases it bans
   'from a previous phase',
 ];
 
-type Options = [{ patterns?: string[]; prefixes?: string[] }];
+/**
+ * Built-in allowlist of standards and encodings whose names look like ticket
+ * keys. Each entry is tied to the standard's real number shape so a project
+ * key that merely shares the prefix is still caught at other numbers.
+ */
+const defaultAllow = [
+  String.raw`UTF-(?:16|32)(?:BE|LE)?`,
+  String.raw`UCS-\d+`,
+  String.raw`ISO-\d{3,5}`,
+  String.raw`IEC-\d{3,5}`,
+  String.raw`IEEE-\d{3,4}`,
+  String.raw`ECMA-\d{3}`,
+  String.raw`RFC-[1-9]\d{2,3}`,
+  String.raw`SHA-(?:224|256|384|512)`,
+  String.raw`AES-(?:128|192|256)`,
+  String.raw`RSA-(?:1024|2048|3072|4096)`,
+  String.raw`CRC-(?:16|32|64)`,
+];
+
+type Options = [{ patterns?: string[]; prefixes?: string[]; allow?: string[] }];
 type MessageIds = 'planningIdentifier' | 'removeComment';
 
 export const rule = createRule<Options, MessageIds>({
@@ -51,12 +70,18 @@ export const rule = createRule<Options, MessageIds>({
             description:
               'Ticket prefixes to flag when followed by a hyphen and digits. Matched literally; sugar over `patterns`.',
           },
+          allow: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              'Regular expressions for terms to exempt, in addition to the built-in allowlist. A hit inside text an entry matches is dropped.',
+          },
         },
         additionalProperties: false,
       },
     ],
   },
-  defaultOptions: [{ patterns: [], prefixes: [] }],
+  defaultOptions: [{ patterns: [], prefixes: [], allow: [] }],
   create(context, [options]) {
     const { sourceCode } = context;
 
@@ -83,13 +108,50 @@ export const rule = createRule<Options, MessageIds>({
       }
     });
 
+    const allowRegexes = [...defaultAllow, ...(options.allow ?? [])].map(
+      (entry) => {
+        try {
+          return new RegExp(entry, 'g');
+        } catch (error) {
+          throw new Error(
+            `no-planning-identifiers: invalid allow entry ${JSON.stringify(entry)}: ${String(error)}`,
+          );
+        }
+      },
+    );
+
+    /** Spans of `text` matched by any allow entry, as [start, end) pairs. */
+    function allowedSpans(text: string): Array<[number, number]> {
+      return allowRegexes.flatMap((regex) =>
+        [...text.matchAll(regex)]
+          .filter((match) => match[0].length > 0)
+          .map((match): [number, number] => [
+            match.index ?? 0,
+            (match.index ?? 0) + match[0].length,
+          ]),
+      );
+    }
+
+    function isAllowed(
+      spans: Array<[number, number]>,
+      match: RegExpMatchArray,
+    ): boolean {
+      const start = match.index ?? 0;
+      const end = start + match[0].length;
+      return spans.some(([from, to]) => from <= start && end <= to);
+    }
+
     function reportNodeMatches(
       node: TSESTree.Node,
       text: string,
       kind: string,
     ): void {
+      const spans = allowedSpans(text);
       for (const regex of regexes) {
         for (const match of text.matchAll(regex)) {
+          if (isAllowed(spans, match)) {
+            continue;
+          }
           context.report({
             node,
             messageId: 'planningIdentifier',
@@ -107,7 +169,11 @@ export const rule = createRule<Options, MessageIds>({
         reportNodeMatches(node, node.value, 'string');
       },
       TemplateElement(node): void {
-        reportNodeMatches(node, node.value.cooked ?? node.value.raw, 'template literal');
+        reportNodeMatches(
+          node,
+          node.value.cooked ?? node.value.raw,
+          'template literal',
+        );
       },
       'Program:exit'(): void {
         for (const comment of sourceCode.getAllComments()) {
@@ -115,8 +181,12 @@ export const rule = createRule<Options, MessageIds>({
           if (comment.value.trim().startsWith('eslint')) {
             continue;
           }
+          const spans = allowedSpans(comment.value);
           for (const regex of regexes) {
             for (const match of comment.value.matchAll(regex)) {
+              if (isAllowed(spans, match)) {
+                continue;
+              }
               // The comment's value starts 2 characters after its range
               // start (`//` or `/*`).
               const start = comment.range[0] + 2 + (match.index ?? 0);

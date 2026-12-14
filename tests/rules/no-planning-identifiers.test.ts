@@ -15,6 +15,16 @@ const literalEnd = literalHitCode.lastIndexOf("'") + 2;
 
 ruleTester.run('no-planning-identifiers', rule, {
   valid: [
+    "it('cuts at 200 UTF-16 code units', () => {});",
+    '// ISO-8601 / RFC-3339',
+    "const enc = 'UTF-32';",
+    '// SHA-256 and UTF-16LE',
+    { code: '// see CVE-2024', options: [{ allow: ['CVE-\\d+'] }] },
+    { code: '// see CVE-2024', options: [{ allow: ['CVE-2024'] }] },
+    {
+      code: '// ACME-42',
+      options: [{ prefixes: ['ACME'], allow: ['ACME-42'] }],
+    },
     // Clean comments describe the code on its own terms.
     '// implements the parser',
     '/* deployment checklist */',
@@ -56,6 +66,56 @@ ruleTester.run('no-planning-identifiers', rule, {
     },
   ],
   invalid: [
+    {
+      code: '// FRT-4205',
+      errors: [
+        {
+          messageId: 'planningIdentifier',
+          data: { match: 'FRT-4205', kind: 'comment' },
+          suggestions: [{ messageId: 'removeComment', output: '' }],
+        },
+      ],
+    },
+    {
+      code: '// ABC-12',
+      errors: [
+        {
+          messageId: 'planningIdentifier',
+          data: { match: 'ABC-12', kind: 'comment' },
+          suggestions: [{ messageId: 'removeComment', output: '' }],
+        },
+      ],
+    },
+    {
+      code: '// see RFC-001',
+      errors: [
+        {
+          messageId: 'planningIdentifier',
+          data: { match: 'RFC-001', kind: 'comment' },
+          suggestions: [{ messageId: 'removeComment', output: '' }],
+        },
+      ],
+    },
+    {
+      code: '// UTF-99',
+      errors: [
+        {
+          messageId: 'planningIdentifier',
+          data: { match: 'UTF-99', kind: 'comment' },
+          suggestions: [{ messageId: 'removeComment', output: '' }],
+        },
+      ],
+    },
+    {
+      code: "const s = 'CVE-2024';",
+      options: [{ allow: ['PEP-\\d+'] }],
+      errors: [
+        {
+          messageId: 'planningIdentifier',
+          data: { match: 'CVE-2024', kind: 'string' },
+        },
+      ],
+    },
     // Line comment: accurate loc inside the comment + removal suggestion.
     {
       code: commentHitCode,
